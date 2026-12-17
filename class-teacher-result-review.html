@@ -584,8 +584,9 @@ function escapeHtml(value){
 
 function getStudentId(student){
   return (
-    student.studentId ||
+    student.studentDocId ||
     student.id ||
+    student.studentId ||
     student.uid ||
     ""
   );
@@ -753,7 +754,10 @@ async function loadAssignedClass(){
       window.reviewSchool=school;
       const data=await worker("list_classes",school?{school}:{});
       const classes=data.classes||[];
-      classes.forEach(item=>{
+      classes.filter(item=>{
+        const name=typeof item==="string"?item:(item.name||item.className||"");
+        return name && isOfficialReviewClass(name, school);
+      }).forEach(item=>{
         const name=typeof item==="string"?item:(item.name||item.className||"");
         if(!name)return;
         const option=document.createElement("option");
@@ -776,7 +780,10 @@ async function loadAssignedClass(){
       } else {
         window.reviewSchool=session?.school || requestedSchool || "";
       }
-      classes.forEach(item=>{
+      classes.filter(item=>{
+        const name=typeof item==="string"?item:(item.className||item.class||item.name||"");
+        return name && isOfficialReviewClass(name, window.reviewSchool || session?.school || requestedSchool || "");
+      }).forEach(item=>{
         const name=typeof item==="string"?item:(item.className||item.class||item.name||"");
         if(!name)return;
         const option=document.createElement("option");
@@ -786,7 +793,6 @@ async function loadAssignedClass(){
     }
 
     select.disabled=select.options.length<=1;
-    configureRegisterPanel();
     updateCommentFields();
     await loadClassResults();
     await loadSubjectRegister();
@@ -810,6 +816,16 @@ function canonReviewClass(value) {
   if (/^SS\s*[123]$/.test(upper)) return upper.replace(/^SS\s*/, "SS ");
   if (/^NURSERY$/.test(upper) || /^NURSERY\s*1$/.test(upper)) return "Nursery 1";
   return raw;
+}
+
+const BALAD_OFFICIAL_PRIMARY_CLASSES = ["Pre-Nursery","Nursery 1","Nursery 2","KG","Basic 1","Basic 2","Basic 3","Basic 4","Basic 5A","Basic 5B"];
+const BALAD_OFFICIAL_COLLEGE_CLASSES = ["JSS 1","JSS 2","JSS 3","SS 1","SS 2","SS 3"];
+function isOfficialReviewClass(value, school="") {
+  const name=canonReviewClass(value).toLowerCase();
+  const college=/^(jss|ss)\s*[123]$/i.test(name) || String(school).toLowerCase().includes("college") || String(school).toLowerCase()==="secondary";
+  return college
+    ? BALAD_OFFICIAL_COLLEGE_CLASSES.some(x=>x.toLowerCase()===name)
+    : BALAD_OFFICIAL_PRIMARY_CLASSES.some(x=>x.toLowerCase()===name);
 }
 
 async function loadSubjectRegister(){
@@ -1121,7 +1137,7 @@ document.getElementById("loadBtn")
 if(document.getElementById("loadRegisterBtn")) document.getElementById("loadRegisterBtn").addEventListener("click",loadSubjectRegister);
 if(document.getElementById("saveRegisterBtn")) document.getElementById("saveRegisterBtn").addEventListener("click",saveSubjectRegister);
 
-if(document.getElementById("classSelect")) document.getElementById("classSelect").addEventListener("change",()=>{updateCommentFields();configureRegisterPanel();loadSubjectRegister();});
+if(document.getElementById("classSelect")) document.getElementById("classSelect").addEventListener("change",()=>{updateCommentFields();loadSubjectRegister();});
 
 document.getElementById("refreshBtn")
   .addEventListener("click",loadClassResults);
@@ -1145,11 +1161,14 @@ document.getElementById("studentModal")
 document.getElementById("previewBtn")
   .addEventListener("click",()=>{
     if(!currentStudents.length){setStatus("No student result is available to preview.",true);return;}
-    sessionStorage.setItem("classResultPreview",JSON.stringify({
-      students:currentStudents, className:currentClass, term:currentTerm, session:currentSession,
-      school:window.reviewSchool||"", settings:currentPayload?.settings||{}
-    }));
-    window.location.href="class-result-preview.html";
+    try {
+      const previewPayload={students:currentStudents, className:currentClass, term:currentTerm, session:currentSession,
+        school:window.reviewSchool||"", settings:currentPayload?.settings||{}};
+      sessionStorage.setItem("classResultPreview",JSON.stringify(previewPayload));
+      window.location.href="class-result-preview.html";
+    } catch(error) {
+      setStatus("Unable to prepare preview: "+(error?.message||"browser storage error"),true);
+    }
   });
 
 (async function start(){
